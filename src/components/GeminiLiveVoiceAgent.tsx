@@ -11,12 +11,17 @@ import {
   type QuizState,
 } from '@/types/quiz';
 import {
+  INITIAL_NOTES_STATE,
+  type NoteItem,
+  type NotesState,
+} from '@/types/note';
+import {
   applyEndQuiz,
   applyShowOptions,
   applySubmitAnswer,
   createActiveQuizState,
-  QUIZ_AGENT_INSTRUCTIONS,
 } from '@/lib/quiz-controller';
+import { ASSISTANT_INSTRUCTIONS } from '@/lib/assistant-instructions';
 
 const MIC_CONSTRAINTS: MediaStreamConstraints = {
   audio: {
@@ -40,6 +45,7 @@ export default function GeminiLiveVoiceAgent({
   const [volume, setVolume] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [quizState, setQuizState] = useState<QuizState>(INITIAL_QUIZ_STATE);
+  const [notesState, setNotesState] = useState<NotesState>(INITIAL_NOTES_STATE);
 
   const clientRef = useRef<GeminiLive | null>(null);
   const quizStateRef = useRef<QuizState>(INITIAL_QUIZ_STATE);
@@ -60,6 +66,7 @@ export default function GeminiLiveVoiceAgent({
     setVolume(0);
     setStatus('Disconnected');
     updateQuizState(INITIAL_QUIZ_STATE);
+    setNotesState(INITIAL_NOTES_STATE);
   }, [updateQuizState]);
 
   useEffect(() => {
@@ -77,7 +84,7 @@ export default function GeminiLiveVoiceAgent({
     setIsMicEnabled(true);
   }, []);
 
-  const buildQuizTools = useCallback((): LiveTool[] => {
+  const buildTools = useCallback((): LiveTool[] => {
     return [
       {
         name: 'start_quiz',
@@ -104,6 +111,7 @@ export default function GeminiLiveVoiceAgent({
             return { error: data.error || 'Could not load quiz questions.' };
           }
 
+          setNotesState(INITIAL_NOTES_STATE);
           const questions = data.questions as QuizQuestion[];
           const next = createActiveQuizState(questions);
           updateQuizState(next);
@@ -125,7 +133,8 @@ export default function GeminiLiveVoiceAgent({
         parameters: {
           visible: {
             type: 'boolean',
-            description: 'True to display the 4 options on screen, false to hide.',
+            description:
+              'True to display the 4 options on screen, false to hide.',
             required: true,
           },
         },
@@ -174,6 +183,218 @@ export default function GeminiLiveVoiceAgent({
           return { ended: true };
         },
       },
+      {
+        name: 'create_note',
+        description:
+          'Saves a new note, idea, task, or reminder for the authenticated user in MongoDB.',
+        parameters: {
+          message: {
+            type: 'string',
+            description: 'The main text/idea of the note.',
+            required: true,
+          },
+          title: {
+            type: 'string',
+            description: 'Optional concise title for the note.',
+          },
+          category: {
+            type: 'string',
+            enum: ['idea', 'task', 'reminder', 'meeting', 'personal', 'general'],
+            description: 'Note category.',
+          },
+          tags: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Optional short tags for organizing the note.',
+          },
+          isPinned: {
+            type: 'boolean',
+            description: 'Whether to pin the note.',
+          },
+        },
+        handler: async (args) => {
+          const res = await fetch('/api/notes', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              message: args.message,
+              title: args.title,
+              category: args.category,
+              tags: args.tags,
+              isPinned: args.isPinned,
+              source: 'voice-gemini',
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            return { error: data.error || 'Failed to save note.' };
+          }
+          updateQuizState(INITIAL_QUIZ_STATE);
+          const note = data.note as NoteItem;
+          setNotesState({
+            status: 'open',
+            notes: (data.notes as NoteItem[]) ?? [note],
+            highlightedId: note.id,
+            banner: {
+              action: 'created',
+              message: `Saved note: "${note.title}"`,
+            },
+          });
+          return { saved: true, note };
+        },
+      },
+      {
+        name: 'get_notes',
+        description:
+          'Lists or searches the authenticated user notes from MongoDB and shows them on screen.',
+        parameters: {
+          query: {
+            type: 'string',
+            description: 'Optional search keyword to filter notes.',
+          },
+          category: {
+            type: 'string',
+            enum: ['idea', 'task', 'reminder', 'meeting', 'personal', 'general'],
+            description: 'Optional category filter.',
+          },
+        },
+        handler: async (args) => {
+          const params = new URLSearchParams();
+          if (typeof args.query === 'string' && args.query.trim()) {
+            params.set('query', args.query.trim());
+          }
+          if (typeof args.category === 'string' && args.category.trim()) {
+            params.set('category', args.category.trim());
+          }
+          const qs = params.toString();
+          const res = await fetch(`/api/notes${qs ? `?${qs}` : ''}`);
+          const data = await res.json();
+          if (!res.ok) {
+            return { error: data.error || 'Failed to fetch notes.' };
+          }
+          updateQuizState(INITIAL_QUIZ_STATE);
+          const notes = (data.notes as NoteItem[]) ?? [];
+          setNotesState({
+            status: 'open',
+            notes,
+            highlightedId: notes[0]?.id ?? null,
+            banner: {
+              action: 'listed',
+              message:
+                notes.length > 0
+                  ? `Showing ${notes.length} note${notes.length === 1 ? '' : 's'}`
+                  : 'No matching notes found',
+            },
+          });
+          return { count: notes.length, notes };
+        },
+      },
+      {
+        name: 'update_note',
+        description:
+          'Updates an existing note belonging to the authenticated user by noteId or keyword match.',
+        parameters: {
+          noteId: {
+            type: 'string',
+            description: 'Optional exact note ID if known.',
+          },
+          matchQuery: {
+            type: 'string',
+            description:
+              'Keywords describing which note to update (title/content/tag).',
+          },
+          message: {
+            type: 'string',
+            description: 'Updated main note text.',
+          },
+          title: {
+            type: 'string',
+            description: 'Updated title.',
+          },
+          category: {
+            type: 'string',
+            enum: ['idea', 'task', 'reminder', 'meeting', 'personal', 'general'],
+          },
+          tags: {
+            type: 'array',
+            items: { type: 'string' },
+          },
+          isPinned: {
+            type: 'boolean',
+          },
+        },
+        handler: async (args) => {
+          const res = await fetch('/api/notes', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(args),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            return { error: data.error || 'Failed to update note.' };
+          }
+          updateQuizState(INITIAL_QUIZ_STATE);
+          const note = data.note as NoteItem;
+          setNotesState({
+            status: 'open',
+            notes: (data.notes as NoteItem[]) ?? [note],
+            highlightedId: note.id,
+            banner: {
+              action: 'updated',
+              message: `Updated note: "${note.title}"`,
+            },
+          });
+          return { updated: true, note };
+        },
+      },
+      {
+        name: 'delete_note',
+        description:
+          'Deletes an existing note belonging to the authenticated user by noteId or keyword match.',
+        parameters: {
+          noteId: {
+            type: 'string',
+            description: 'Optional exact note ID if known.',
+          },
+          matchQuery: {
+            type: 'string',
+            description: 'Keywords describing which note to delete.',
+          },
+        },
+        handler: async (args) => {
+          const res = await fetch('/api/notes', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(args),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            return { error: data.error || 'Failed to delete note.' };
+          }
+          updateQuizState(INITIAL_QUIZ_STATE);
+          const deletedNote = data.deletedNote as NoteItem;
+          setNotesState({
+            status: 'open',
+            notes: (data.notes as NoteItem[]) ?? [],
+            highlightedId: null,
+            banner: {
+              action: 'deleted',
+              message: `Deleted note: "${deletedNote.title}"`,
+            },
+          });
+          return { deleted: true, deletedNote };
+        },
+      },
+      {
+        name: 'close_notes',
+        description:
+          'Closes the notes view and returns to the main voice assistant screen.',
+        parameters: {},
+        handler: () => {
+          setNotesState(INITIAL_NOTES_STATE);
+          return { closed: true };
+        },
+      },
     ];
   }, [updateQuizState]);
 
@@ -197,8 +418,8 @@ export default function GeminiLiveVoiceAgent({
         data.model,
         true,
         data.ephemeralToken,
-        QUIZ_AGENT_INSTRUCTIONS,
-        buildQuizTools(),
+        ASSISTANT_INSTRUCTIONS,
+        buildTools(),
         process.env.NODE_ENV !== 'production',
         true,
         true
@@ -283,9 +504,9 @@ export default function GeminiLiveVoiceAgent({
     ? 'Microphone is muted'
     : volume > 0.035
       ? 'Hearing your voice...'
-      : "I'm listening — try asking for a quiz!";
+      : "I'm listening — try a quiz or make a note!";
 
-  const statusSubtext = `Status: ${status} · Say "Start a quiz" anytime`;
+  const statusSubtext = `Status: ${status} · Say "Start a quiz" or "Make a note"`;
 
   return (
     <VoiceStage
@@ -300,6 +521,7 @@ export default function GeminiLiveVoiceAgent({
       volume={volume}
       error={error}
       quizState={quizState}
+      notesState={notesState}
       onStart={handleConnect}
       onToggleMic={toggleMic}
       onDisconnect={cleanup}

@@ -14,7 +14,9 @@ import {
 } from 'lucide-react';
 import AuraVisualizer, { type AuraState } from './AuraVisualizer';
 import QuizStage from './QuizStage';
+import NotesStage from './NotesStage';
 import type { QuizState } from '@/types/quiz';
+import type { NotesState } from '@/types/note';
 
 interface VoiceStageProps {
   modeLabel: string;
@@ -28,6 +30,7 @@ interface VoiceStageProps {
   volume?: number;
   error: string | null;
   quizState?: QuizState;
+  notesState?: NotesState;
   onStart: () => void;
   onToggleMic: () => void;
   onDisconnect: () => void;
@@ -72,6 +75,7 @@ export default function VoiceStage({
   volume = 0,
   error,
   quizState,
+  notesState,
   onStart,
   onToggleMic,
   onDisconnect,
@@ -87,6 +91,16 @@ export default function VoiceStage({
     return (
       <QuizStage
         quizState={quizState}
+        auraState={auraState}
+        extraAudioNode={extraAudioNode}
+      />
+    );
+  }
+
+  if (isConnected && notesState && notesState.status === 'open') {
+    return (
+      <NotesStage
+        notesState={notesState}
         auraState={auraState}
         extraAudioNode={extraAudioNode}
       />

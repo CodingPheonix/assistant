@@ -13,6 +13,7 @@ import { RoomEvent } from 'livekit-client';
 import VoiceStage from './VoiceStage';
 import type { AuraState } from './AuraVisualizer';
 import { INITIAL_QUIZ_STATE, type QuizState } from '@/types/quiz';
+import { INITIAL_NOTES_STATE, type NotesState } from '@/types/note';
 
 function LiveKitActiveStage({
   userName,
@@ -27,6 +28,7 @@ function LiveKitActiveStage({
   const { localParticipant, isMicrophoneEnabled } = useLocalParticipant();
   const room = useRoomContext();
   const [quizState, setQuizState] = useState<QuizState>(INITIAL_QUIZ_STATE);
+  const [notesState, setNotesState] = useState<NotesState>(INITIAL_NOTES_STATE);
 
   useEffect(() => {
     const handleData = (
@@ -35,10 +37,13 @@ function LiveKitActiveStage({
       _kind?: unknown,
       topic?: string
     ) => {
-      if (topic !== 'quiz-state') return;
       try {
-        const parsed = JSON.parse(new TextDecoder().decode(payload)) as QuizState;
-        setQuizState(parsed);
+        const text = new TextDecoder().decode(payload);
+        if (topic === 'quiz-state') {
+          setQuizState(JSON.parse(text) as QuizState);
+        } else if (topic === 'notes-state') {
+          setNotesState(JSON.parse(text) as NotesState);
+        }
       } catch {
         // Ignore malformed payloads
       }
@@ -66,7 +71,7 @@ function LiveKitActiveStage({
   const headlineMap: Record<AuraState, string> = {
     idle: 'Ready when you are!',
     connecting: 'Connecting to Gemini...',
-    listening: "I'm listening — try asking for a quiz!",
+    listening: "I'm listening — try a quiz or make a note!",
     thinking: 'Thinking it through...',
     speaking: 'Gemini is speaking...',
   };
@@ -83,6 +88,7 @@ function LiveKitActiveStage({
       statusSubtext={`LiveKit Room · Agent ${state}`}
       error={error}
       quizState={quizState}
+      notesState={notesState}
       onStart={() => {}}
       onToggleMic={toggleMic}
       onDisconnect={onDisconnect}

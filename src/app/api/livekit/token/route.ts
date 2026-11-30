@@ -34,13 +34,15 @@ export async function POST(req: NextRequest) {
       process.env.LIVEKIT_AGENT_NAME ||
       'gemini-voice-agent';
 
-    const participantName = 'user';
-    const participantIdentity = `voice_user_${Math.floor(Math.random() * 10_000)}`;
+    const participantName = authResult.user.name || 'user';
+    const participantIdentity = `voice_user_${authResult.user.id}`;
     const roomName = `voice_room_${Math.floor(Math.random() * 10_000)}`;
+    const userMetadata = JSON.stringify({ userId: authResult.user.id });
 
     const at = new AccessToken(apiKey, apiSecret, {
       identity: participantIdentity,
       name: participantName,
+      metadata: userMetadata,
       ttl: '15m',
     });
 
@@ -57,6 +59,7 @@ export async function POST(req: NextRequest) {
       agents: [
         new RoomAgentDispatch({
           agentName,
+          metadata: userMetadata,
         }),
       ],
     });
