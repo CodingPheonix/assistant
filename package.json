@@ -3,12 +3,26 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "concurrently -n next,agent -c blue,green \"next dev\" \"tsx watch src/agent/agent.ts dev\"",
+    "next:dev": "next dev",
+    "agent:dev": "tsx watch src/agent/agent.ts dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint"
   },
   "dependencies": {
+    "@codingpheonix/gemini-live-wrapper": "^1.0.41",
+    "@emailjs/nodejs": "^5.0.2",
+    "@google/genai": "^3.6.1",
+    "@livekit/agents": "^1.11.0",
+    "@livekit/agents-plugin-google": "^1.11.0",
+    "@livekit/components-react": "^2.9.26",
+    "better-auth": "^1.7.29",
+    "dotenv": "^18.0.10",
+    "livekit-client": "^2.25.0",
+    "livekit-server-sdk": "^2.20.1",
+    "lucide-react": "^1.84.0",
+    "mongodb": "^7.9.1",
     "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0"
@@ -18,9 +32,11 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "concurrently": "^10.0.7",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   },
   "packageManager": "pnpm@10.32.1"
