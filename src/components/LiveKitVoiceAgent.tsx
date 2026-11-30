@@ -1,15 +1,18 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   LiveKitRoom,
   RoomAudioRenderer,
   StartAudio,
   useLocalParticipant,
+  useRoomContext,
   useVoiceAssistant,
 } from '@livekit/components-react';
+import { RoomEvent } from 'livekit-client';
 import VoiceStage from './VoiceStage';
 import type { AuraState } from './AuraVisualizer';
+import { INITIAL_QUIZ_STATE, type QuizState } from '@/types/quiz';
 
 function LiveKitActiveStage({
   userName,
@@ -22,6 +25,30 @@ function LiveKitActiveStage({
 }) {
   const { state } = useVoiceAssistant();
   const { localParticipant, isMicrophoneEnabled } = useLocalParticipant();
+  const room = useRoomContext();
+  const [quizState, setQuizState] = useState<QuizState>(INITIAL_QUIZ_STATE);
+
+  useEffect(() => {
+    const handleData = (
+      payload: Uint8Array,
+      _participant?: unknown,
+      _kind?: unknown,
+      topic?: string
+    ) => {
+      if (topic !== 'quiz-state') return;
+      try {
+        const parsed = JSON.parse(new TextDecoder().decode(payload)) as QuizState;
+        setQuizState(parsed);
+      } catch {
+        // Ignore malformed payloads
+      }
+    };
+
+    room.on(RoomEvent.DataReceived, handleData);
+    return () => {
+      room.off(RoomEvent.DataReceived, handleData);
+    };
+  }, [room]);
 
   const toggleMic = useCallback(async () => {
     await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);
@@ -39,7 +66,7 @@ function LiveKitActiveStage({
   const headlineMap: Record<AuraState, string> = {
     idle: 'Ready when you are!',
     connecting: 'Connecting to Gemini...',
-    listening: "I'm listening — go ahead!",
+    listening: "I'm listening — try asking for a quiz!",
     thinking: 'Thinking it through...',
     speaking: 'Gemini is speaking...',
   };
@@ -55,13 +82,14 @@ function LiveKitActiveStage({
       statusHeadline={headlineMap[auraState]}
       statusSubtext={`LiveKit Room · Agent ${state}`}
       error={error}
+      quizState={quizState}
       onStart={() => {}}
       onToggleMic={toggleMic}
       onDisconnect={onDisconnect}
       extraAudioNode={
         <>
           <RoomAudioRenderer />
-          <div className="mb-2 flex justify-center">
+          <div className="mb-1 flex justify-center">
             <StartAudio
               label="Click to enable audio"
               className="rounded-full bg-sky-500/20 px-3 py-1 text-xs font-medium text-sky-300 underline cursor-pointer"

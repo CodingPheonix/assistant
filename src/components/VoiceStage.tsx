@@ -13,6 +13,8 @@ import {
   Sparkles,
 } from 'lucide-react';
 import AuraVisualizer, { type AuraState } from './AuraVisualizer';
+import QuizStage from './QuizStage';
+import type { QuizState } from '@/types/quiz';
 
 interface VoiceStageProps {
   modeLabel: string;
@@ -25,6 +27,7 @@ interface VoiceStageProps {
   statusSubtext: string;
   volume?: number;
   error: string | null;
+  quizState?: QuizState;
   onStart: () => void;
   onToggleMic: () => void;
   onDisconnect: () => void;
@@ -68,6 +71,7 @@ export default function VoiceStage({
   statusSubtext,
   volume = 0,
   error,
+  quizState,
   onStart,
   onToggleMic,
   onDisconnect,
@@ -78,6 +82,16 @@ export default function VoiceStage({
   const [draftText, setDraftText] = useState('');
 
   const firstName = userName?.trim().split(/\s+/)[0] || 'there';
+
+  if (isConnected && quizState && quizState.status !== 'idle') {
+    return (
+      <QuizStage
+        quizState={quizState}
+        auraState={auraState}
+        extraAudioNode={extraAudioNode}
+      />
+    );
+  }
 
   const handleTextSubmit = (e: FormEvent) => {
     e.preventDefault();
